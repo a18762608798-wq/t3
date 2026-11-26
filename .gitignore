@@ -1,9 +1,17 @@
-# 白名单：只跟踪配置和仓库说明，其他顶层文件、目录默认忽略。
+# 白名单：仅跟踪用户配置、说明和本机集成入口。
 /*
 !/.gitignore
 !/README.md
 !/AGENTS.md
 !/userdata/
+!/bin/
+/bin/*
+!/bin/omp-acp-gamma
+!/docs/
+/docs/*
+!/docs/dev/
+/docs/dev/*
+!/docs/dev/omp-gamma-acp.md
 
 # userdata 内只保留用户配置、快捷键和自定义主题。
 /userdata/*

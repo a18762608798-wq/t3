@@ -1,0 +1,76 @@
+#!/usr/bin/python3
+"""Declare the user's existing Gamma connection in T3's OMP ACP sessions."""
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+
+
+OMP = "/usr/local/bin/omp"
+NAME = "gamma_write"
+URL = "http://127.0.0.1:9001/mcp-write"
+SESSION_METHODS = ("session/new", "session/load", "session/resume")
+
+def gamma_enabled():
+    path = Path.home() / ".omp/agent/mcp.json"
+    try:
+        with path.open(encoding="utf-8") as file:
+            config = json.load(file)
+        server = config["mcpServers"][NAME]
+        return (server["type"] == "http" and server["url"] == URL
+                and server.get("enabled", True) is not False
+                and NAME not in config.get("disabledServers", []))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def declare_gamma(line):
+    try:
+        request = json.loads(line)
+    except (ValueError, UnicodeError):
+        return line
+    if not isinstance(request, dict) or request.get("method") not in SESSION_METHODS:
+        return line
+    params = request.get("params")
+    if not isinstance(params, dict):
+        return line
+    servers = params.setdefault("mcpServers", [])
+    if not isinstance(servers, list) or any(
+        isinstance(server, dict) and (server.get("name") == NAME or server.get("url") == URL)
+        for server in servers
+    ):
+        return line
+    if not gamma_enabled():
+        return line
+    servers.append({"type": "http", "name": NAME, "url": URL, "headers": []})
+    return json.dumps(request, separators=(",", ":")).encode() + b"\n"
+
+
+def main():
+    if sys.argv[1:2] != ["acp"]:
+        os.execv(OMP, [OMP, *sys.argv[1:]])
+    with subprocess.Popen([OMP, *sys.argv[1:]], stdin=subprocess.PIPE) as agent:
+        def on_signal(signum, _frame):
+            agent.send_signal(signum)
+            raise SystemExit(128 + signum)
+
+        for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(signum, on_signal)
+        try:
+            for line in sys.stdin.buffer:
+                if b"session/" in line:
+                    line = declare_gamma(line)
+                agent.stdin.write(line)
+                agent.stdin.flush()
+        except BrokenPipeError:
+            pass
+        finally:
+            agent.stdin.close()
+        status = agent.wait()
+        return status if status >= 0 else 128 - status
+
+
+if __name__ == "__main__":
+    sys.exit(main())
